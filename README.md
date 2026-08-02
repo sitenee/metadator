@@ -1,6 +1,6 @@
 # metadator
 
-A CLI tool for bulk editing audio file metadata (`music-tag` wrapper).
+A CLI tool for bulk editing audio file metadata.
 
 ## Installation
 
@@ -48,7 +48,7 @@ pip install -r requirements.txt
 
 ### metadator -p PATH -n NESTED -m MODE -f FIELD -v VALUE -c COVER
 
-You can also check siplified usage instructions with :
+You can also check simplified usage instructions with :
 
 ```batch
 metadator -h
