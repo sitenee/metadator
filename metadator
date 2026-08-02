@@ -1,0 +1,345 @@
+#!/home/sitenee/Desktop/metadator/venv/bin/python
+
+import os
+import argparse
+import music_tag
+from io import BytesIO
+from PIL import Image
+from pathlib import Path
+
+IGNORE_TYPE_CHECK = False
+MUSIC_EXTENSIONS = [
+    'aac', 'aiff', 'dsf', 'flac', 'm4a',
+    'mp3', 'ogg', 'opus', 'wav', 'wv'
+]
+REQUIRED_TAGS = [
+    'album', 'albumartist', 'artist',
+    'artwork','genre', 'tracktitle', 'year'
+]
+
+def is_music_file(f_name) -> bool:
+    if os.path.isfile(f_name):
+        if IGNORE_TYPE_CHECK:
+            return True
+
+        tmp_ext = f_name.split('.')[-1].lower()
+        return tmp_ext in MUSIC_EXTENSIONS
+    
+    return False
+
+def get_file_paths(f_path, nested=False) -> list:
+    paths_final = []
+
+    for main_path in f_path:
+        path = Path(main_path)
+
+        if is_music_file(main_path):
+            paths_final.append(main_path)
+            continue
+
+        if path.is_dir():
+            iterator = path.rglob("*") if nested else path.iterdir()
+
+            for tmp_path in iterator:
+                if tmp_path.is_file() and is_music_file(str(tmp_path)):
+                    paths_final.append(str(tmp_path))
+
+    return paths_final
+
+def get_present_tags(f) -> list:
+    final_list = []
+    for tag in f.tag_map.keys():
+        if str(f[tag]) != '' and tag[0] != '#':
+            final_list.append(tag)
+
+    final_list.sort()
+    return final_list
+
+def is_valid_image(path) -> bool:
+    try:
+        with Image.open(path) as img:
+            img.verify()
+        return True
+    except Exception:
+        return False
+
+def crop_center_square(img: Image.Image) -> Image.Image:
+    width, height = img.size
+    size = min(width, height)
+
+    left = (width - size) // 2
+    top = (height - size) // 2
+    right = left + size
+    bottom = top + size
+
+    return img.crop((left, top, right, bottom))
+
+def mode_get(paths, field = None, cover = None):
+    tags_dict = {}
+    if field:
+        tags_dict[field] = []
+
+    cover_counter = 0
+    pre_path = ''
+    name = ''
+    skipped_count = 0
+
+    for p in paths:
+        try:
+            f = music_tag.load_file(p)
+        except:
+            print(f'{p} : could not load file ')
+            skipped_count += 1
+            continue
+
+        tags = get_present_tags(f)
+
+        if cover:
+            if 'artwork' not in tags:
+                print(f'"{p}" has no artwork')
+                skipped_count += 1
+            else:
+                while True:
+                    if cover_counter == 0:
+                        name = os.path.join(pre_path, cover)
+                    else:
+                        name = os.path.join(pre_path, f'{cover}_{cover_counter}')
+                    
+                    cover_counter += 1
+                    if os.path.exists(name):
+                        if os.path.isdir(name):
+                            pre_path = name
+                    else:
+                        break
+
+                data = f['artwork'].first.data
+                img = Image.open(BytesIO(data))
+
+                ext = img.format.lower()
+                if ext == "jpeg":
+                    ext = "jpg"
+
+                directory = os.path.dirname(f"{name}.{ext}")
+                if directory:
+                    os.makedirs(directory, exist_ok=True)
+
+                with open(f"{name}.{ext}", "wb") as f:
+                    f.write(data)
+
+                print(f'{p} : cover saved to {name}.{ext}')
+
+        elif field:
+            if field in tags:
+                val = str(f[field])
+                if val not in tags_dict[field]:
+                    tags_dict[field].append(val)
+            elif field in f.tag_map.keys():
+                val = '-- EMPTY --'
+                if val not in tags_dict[field]:
+                    tags_dict[field].append(val)
+        else:
+            missing_tags = []
+            for tag in REQUIRED_TAGS:
+                if tag not in tags:
+                    missing_tags.append(tag)
+            for tag in tags + missing_tags:
+                if tag in tags:
+                    val = str(f[tag])
+                else:
+                    val = '-- EMPTY --'
+
+                if tag in tags_dict.keys():
+                    if val not in tags_dict[tag]:
+                        tags_dict[tag].append(val)
+                else:
+                    tags_dict[tag] = [val]
+    if not cover:
+        if field == None:
+            print('\nAll pulled values:')
+
+            for key in tags_dict.keys():
+                print(f'  {key}')
+                for val in tags_dict[key]:
+                    print(f'    {val}')
+        else:
+            if len(tags_dict[field]) < 1:
+                print(f'\nNo matching tag for "{field}"')
+            else:
+                print(f'\nDisplaying values for "{field}"')
+                for val in tags_dict[field]:
+                    print(f'   {val}')
+    print('')
+
+    if skipped_count > 0:
+        print(f'[    Skipped {skipped_count} files    ]\n')
+
+def mode_replace(paths, field, old_val, new_val):
+    skipped_count = 0
+
+    for p in paths:
+        try:
+            f = music_tag.load_file(p)
+        except:
+            print(f'{p} : could not load file ')
+            skipped_count += 1
+            continue
+        tags = get_present_tags(f)
+
+        if field not in tags:
+            print(f'{p} - no tag "{field}"')
+            skipped_count += 1
+        else:
+            orig = str(f[field])
+            if old_val not in orig:
+                print(f'{p} - no "{old_val}" in tag "{field}"')
+                skipped_count += 1
+            else:
+                changed = orig.replace(old_val, new_val)
+                f[field] = changed
+                f.save()
+                
+    if skipped_count > 0:
+        print(f'\n[    Skipped {skipped_count} files    ]\n')
+
+def mode_write(paths, field = None, val = None, cover = None):
+    skipped_count = 0
+
+    if cover and cover != '[crop]':
+        if not os.path.isfile(cover):
+            print(f'File "{cover}" does not exist')
+            return
+        elif not is_valid_image(cover):
+            print(f'File "{cover}" is not an image')
+            return
+
+    for p in paths:
+        tmp_val = None
+
+        try:
+            f = music_tag.load_file(p)
+        except:
+            print(f'{p} : could not load file ')
+            skipped_count += 1
+            continue
+        tags = get_present_tags(f)
+
+        if val != None:
+            tmp_val = val[0]
+
+            if len(tmp_val) > 2:
+                if tmp_val[0] == '[' and tmp_val[-1] == ']':
+                    if not tmp_val[1:-1] in tags:
+                        print(f'{p} : tried to copy tag "{tmp_val[1:-1]}", but it\'s empty or not existent')
+                        skipped_count += 1
+                        continue
+                    else:
+                        tmp_val = f[tmp_val[1:-1]].first
+        
+        if cover:
+            if cover == '[crop]':
+                if 'artwork' not in tags:
+                    print(f'{p} : there is no artwork to crop')
+                    skipped_count += 1
+                else:
+                    artwork = f["artwork"].first.data
+
+                    img = Image.open(BytesIO(artwork))
+                    img = crop_center_square(img)
+
+                    buffer = BytesIO()
+                    img.save(buffer, format="JPEG", quality=95)
+
+                    f["artwork"] = buffer.getvalue()
+                    f.save()
+            else:
+                with open(cover, 'rb') as img_in:
+                    f['artwork'] = img_in.read()
+                f.save()
+        else:
+            if field not in f.tag_map.keys():
+                print(f'{p} : no tag "{field}"')
+                skipped_count += 1
+            else:
+                f[field] = tmp_val
+                f.save()
+
+    if skipped_count > 0:
+        print(f'\n[    Skipped {skipped_count} files    ]\n')
+
+def mode_search_empty(paths, field):
+    file_list = []
+    for p in paths:
+        try:
+            f = music_tag.load_file(p)
+        except:
+            continue
+
+        tags = get_present_tags(f)
+        if field not in tags and field in f.tag_map.keys():
+            file_list.append(p)
+
+    if file_list:
+        print(f'\nFiles with empty "{field}" tag:')
+        for e_file in file_list:
+            print(f'    {e_file}')
+        print('')
+    else:
+        print(f'\nNo files with empty "{field}" tag\n')
+
+def _metadator_err(msg = 'not specified error', no_interrupt = False):
+    print(f'metadator [error] : {msg}')
+    if not no_interrupt:
+        exit()
+
+def _metadator_msg(msg):
+    print(f'metadator : {msg}')
+
+def main():
+    parser = argparse.ArgumentParser(description='batch audio metadata editor')
+
+    parser.add_argument('-m', '--mode', choices=['w', 'g', 'r', 's'], help='mode write, get, replace, search empty', required=True)
+    parser.add_argument('-f', '--field', default=None,help='name of field to interact')
+    parser.add_argument('-v', '--value', nargs='+', default=None, help='value, in "w" value to put in field (use [tagname] copy from tag), in "r" string to replace')
+    parser.add_argument('-p', '--path', nargs='+', default=[os.getcwd()], help='path(s) to file / folder')
+    parser.add_argument('-c', '--cover', default=None, help='cover image, in "g" save cover to path, in "w" set cover (use [crop] to auto crop existing to square)')
+    parser.add_argument('-n', '--nested', default=None, action='store_true', help='if path is directory, all files in subs are affected')
+
+    args = parser.parse_args()
+    
+    if args.cover and (args.field or args.value):
+        parser.error('can\'t use -f or -v with cover')
+    if args.mode == 'r' and args.cover:
+        parser.error('replace, can\'t use -c')
+    if args.mode == 's' and (args.value or args.cover):
+        parser.error('can\'t use -v or -c with search empty')
+
+    if args.mode == 'w' and args.cover == None and args.field == None and args.value == None:
+        parser.error('write, needs -f and -v or -c')
+    elif args.mode == 'w' and args.cover:
+        pass
+    elif args.mode == 's' and not args.field:
+        parser.error('search empty needs -f')
+    elif args.mode in ('w', 'r') and ( not args.field or not args.value ):
+        parser.error('-v or/and -f not specified')
+    elif args.value == None:
+        pass
+    elif len(args.value) != 2 and args.mode == 'r':
+        parser.error('argument -v/--value: replace mode needs need exactly two arguments')
+    elif len(args.value) != 1 and args.mode == 'w':
+        parser.error('argument -v/--value: write mode needs exactly one argument')
+
+    file_paths = get_file_paths(args.path, args.nested)
+    if len(file_paths) < 1:
+        _metadator_err('no files found\n')
+
+    if args.mode == 'g':
+        mode_get(file_paths, args.field, args.cover)
+    if args.mode == 'r':
+        mode_replace(file_paths, args.field, args.value[0], args.value[1])
+    if args.mode == 'w':
+        mode_write(file_paths, args.field, args.value, args.cover)
+    if args.mode == 's':
+        mode_search_empty(file_paths, args.field)
+
+if __name__ == '__main__':
+    main()
