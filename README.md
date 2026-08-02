@@ -7,7 +7,7 @@ A CLI tool for bulk editing audio file metadata (`music-tag` wrapper).
 ### Linux
 
 ```bash
-git clone https://github.com/sitenee/metadator
+git clone https://github.com/sitenee/metadator.git
 cd metadator
 
 pip install -r requirements.txt
@@ -16,7 +16,7 @@ pip install -r requirements.txt
 or by using `venv` (recommended)
 
 ```bash
-git clone https://github.com/sitenee/metadator
+git clone https://github.com/sitenee/metadator.git
 cd metadator
 
 python -m venv venv
@@ -27,7 +27,7 @@ pip install -r requirements.txt
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/sitenee/metadator
+git clone https://github.com/sitenee/metadator.git
 cd metadator
 
 pip install -r requirements.txt
@@ -36,7 +36,7 @@ pip install -r requirements.txt
 or by using `venv` (recommended)
 
 ```powershell
-git clone https://github.com/sitenee/metadator
+git clone https://github.com/sitenee/metadator.git
 cd metadator
 
 python -m venv venv
